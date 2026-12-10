@@ -40,3 +40,16 @@ for b in 2 4 8; do
 done
 python make_plots.py
 ```
+
+## Binary-tree follow-up
+
+The follow-up uses 200 additional binary trees and four runs per tree.
+It records MC and depth-dependent UCT failures per tree and the exact
+uniform-rollout ranking of root moves. Trees with two optimal moves
+contribute zero errors. The plot shows pointwise 95% intervals from a
+bootstrap that resamples entire trees.
+
+```sh
+python binary_followup.py --workers 4
+python make_plots.py
+```

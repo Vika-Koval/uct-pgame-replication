@@ -70,6 +70,34 @@ def plot_scaling():
     plt.close(fig)
 
 
+def plot_binary_followup(result):
+    trees = result["trees"]
+    unique = [tree for tree in trees if tree["optimal_moves"] == 1]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), layout="constrained", sharey=True)
+    rng = np.random.default_rng(2026)
+    for ax, sample, title in zip(axes, (trees, unique), ("All trees", "One optimal move")):
+        n = len(sample)
+        indices = rng.integers(0, n, size=(10000, n))
+        ax.set(xscale="log", title=f"{title} (n = {n})", xlabel="Leaf budget")
+        for method, color, marker in (("MC", "#166bb0", "o"), ("UCT", "#b02b28", "D")):
+            rates = np.array([row["errors"][method] for row in sample]) * 100 / result["runs"]
+            mean = rates.mean(axis=0)
+            lo, hi = np.percentile(rates[indices].mean(axis=1), (2.5, 97.5), axis=0)
+            ax.plot(result["checkpoints"], mean, marker=marker, color=color, label=method, ms=4)
+            ax.fill_between(result["checkpoints"], lo, hi, color=color, alpha=.17)
+            print(title, method, np.round(np.stack((mean, lo, hi), axis=1), 3).tolist())
+        ax.grid(alpha=.22)
+        ax.legend()
+        print(title, "exact uniform-continuation failure",
+              np.mean([row["uniform_limit"] for row in sample]))
+    axes[0].set_ylabel("Failure rate (%)")
+    fig.savefig("fig_binary_followup_replication.png", dpi=200)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     plot_comparison()
     plot_scaling()
+    followup = Path("binary_followup_results.json")
+    if followup.exists():
+        plot_binary_followup(json.loads(followup.read_text()))
