@@ -53,3 +53,27 @@ bootstrap that resamples entire trees.
 python binary_followup.py --workers 4
 python make_plots.py
 ```
+
+## Expanded experiments (200 trees per shape)
+
+The expanded run includes the original comparison and scaling seeds. The
+comparison uses seeds 0–9, 100–109, and 200–379. The scaling runs use
+5000–5199. Each tree keeps its own JSON checkpoint under `results_200/trees/`.
+Rerunning with the same source files and NumPy version skips completed trees.
+The pilot uses six of the final seeds per shape and can be reused by the
+full run. Use one runner invocation at a time for this output directory.
+
+```sh
+python pgame_uct.py test
+python rerun_experiments.py --pilot --workers 8  # optional
+python rerun_experiments.py --workers 8
+python analyze_rerun.py
+pdflatex Replication_Report.tex
+pdflatex Replication_Report.tex
+```
+
+The analysis checks the historical overlap against the saved results and
+writes `results_200/summary.json`, the report figures, and the LaTeX tables.
+It uses a fixed-seed tree-level bootstrap for overall and unique-optimum
+comparison curves and for the scaling thresholds. The latter are censored
+when the failure criterion is unmet by the largest recorded budget.

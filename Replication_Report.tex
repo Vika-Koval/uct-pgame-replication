@@ -1,0 +1,235 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,graphicx,enumitem}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep}
+
+\title{Replicating UCT on Random P-Game Trees}
+\author{Mariia Tsymbal \and Viktoriia Koval}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Question and replication plan}
+
+We replicate part of the random-tree experiment in Kocsis and
+Szepesv\'ari~\cite{paper}, Section~3.1. The primary question is whether
+UCT recommends a minimax-optimal move more frequently than uniform Monte
+Carlo at comparable terminal-evaluation budgets. As in the paper's Figure~2,
+we compare four methods on a deep binary tree and a shallower tree with eight
+moves per turn. We additionally compare two UCT exploration rules on the same
+trees. An exploratory follow-up inspired by Figure~3 varies depth and branching
+factor to compare low-error budgets with the reference scale $B^{D/2}$.
+
+Our plan is to generate seeded trees, compute exact root move values, test
+the implementations against small trees with known answers, and then record
+root recommendations at a common sequence of budgets. We aggregate errors
+across trees and repeated searches and compare the shape of the curves with
+the paper. For the scaling study we record a budget for a fixed empirical
+error threshold.
+
+\section{Model and implementation}
+
+A full $B$-ary tree has depth $D$. MAX acts at even depths and MIN at odd
+depths. The generator independently draws integer move values uniformly
+from $\{0,\ldots,127\}$ for MAX and $\{-127,\ldots,0\}$ for MIN.
+The sign of the sum determines the terminal outcome. A MAX win, draw,
+or loss gives the search reward $1$, $1/2$, or $0$, respectively.
+The implementation precomputes the terminal outcomes. Search observes those
+outcomes when it visits leaves. A separate bottom-up minimax pass labels
+every optimal root move, including ties, for scoring.
+
+\begin{itemize}
+\item \textbf{AB} uses alpha-beta pruning with a fixed move order. We record
+the terminal visits needed to complete search. For a tree with $k$ optimal
+root moves, AB contributes expected failure $1-k/B$ below that budget and
+zero once it finishes, following the paper's random-recommendation protocol.
+\item \textbf{MC} samples each move uniformly and recommends the root move
+with the highest average reward under these random continuations.
+\item \textbf{MMMC} samples uniformly and grows a partial tree. It initializes
+a new node with a rollout and propagates the maximum or minimum estimate
+over its visited children, depending on whose turn it is. This specifies
+how the implementation handles unvisited children in a partial tree.
+\item \textbf{UCT} chooses an unvisited child first when possible. Otherwise it
+maximizes a confidence score, using $Q$ for MAX and $1-Q$ for MIN, where $Q$
+is the average MAX reward for the child. After expanding a child it completes
+one uniform rollout and updates the visits and reward sums along the stored
+path. At the root it recommends the action with the largest sample mean.
+\end{itemize}
+
+\noindent
+With $t$ parent visits and $s$ child visits, the standard UCB1 bonus is
+$\sqrt{2\ln t/s}$. The depth-dependent bonus follows the formula in
+Section~3.1. At depth $d$ of our tree, the remaining game length is $H=D-d$,
+so the bonus is
+\[
+    \left(\frac{\ln t}{s}\right)^{(H+d)/(2H+d)}
+    = \left(\frac{\ln t}{s}\right)^{D/(2D-d)}.
+\]
+The exponent starts at $1/2$ at the root and increases with depth.
+
+\clearpage
+\section{Validation and experimental design}
+
+An independent recursive minimax routine agreed with the vectorized labeler
+on all root values for 60 small trees. Completed AB also agreed with exact
+minimax on all 81 possible assignments of win, draw and loss to the four
+leaves of a two-ply binary tree. On a hand-set tree where uniform rollouts
+favor a move with a losing MIN reply, MC selected that move and MMMC
+selected the minimax-optimal move. Both UCT variants passed a separate
+MIN-response check. The experiment runner also checks that every completed
+AB recommendation agrees with the exact root labels.
+
+We repeat both experiments with 200 trees per shape and four stochastic
+runs per tree. The expanded samples include the previous 30 comparison
+trees and 12 scaling trees per shape with their original run seeds, and
+add new seed ranges. Each comparison tree is used for all five search
+variants. We score a recommendation as a failure when its exact minimax
+value is below the best root value. For each of the two comparison shapes,
+we also report rates conditional on having exactly one minimax-optimal
+root move. When all root moves are optimal the unconditional rate
+includes zeros from those trees. In an eight-way tree, having several
+optimal moves can still leave suboptimal moves.
+
+We use budgets of 10, 30, 100, 300, 1000, 3000, 10000 and 30000 terminal
+visits in the comparison. At a given budget, each tree contributes the
+mean of its four indicators for each stochastic method. AB contributes
+its expected failure under the incomplete-search protocol. The
+pointwise 95\% intervals use 10000 percentile bootstrap resamples of
+whole trees. We reuse each draw across methods and budgets within a panel.
+
+\section{Comparison at equal leaf budgets}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{results_200/comparison.pdf}
+\caption{Failure against exact minimax on the two comparison shapes.
+Columns show the tree shapes, and rows show all trees and the subset
+with a unique optimum. Shading shows pointwise 95\% tree-bootstrap intervals.}
+\label{fig:comparison}
+\end{figure}
+
+\clearpage
+\subsection{What changed after expanding the sample}
+
+\begin{table}[!ht]
+\centering
+\input{results_200/comparison_table.tex}
+\caption{Failure percentages at 30000 leaf visits. Brackets give pointwise
+95\% tree-bootstrap intervals. The original column summarizes the earlier
+comparison on the included 30-tree subset.}
+\label{tab:comparison}
+\end{table}
+
+\textbf{Binary trees.} The earlier result of zero observed MC failures
+at 3000 leaves and above changes with the enlarged sample. MC has
+3.50\% failures at both 3000 and 30000 leaves. At 30000 leaves the
+rate is 7.95\% among the 88 trees with a unique optimum. Both UCT
+variants record no failures at the final budget. AB has 2.00\%
+expected failure at 10000 leaves, where it had zero on the original
+sample. It finishes on all expanded binary trees by 30000 leaves.
+
+\textbf{Eight-way trees.} The advantage of UCT over uniform MC
+persists. At 30000 leaves depth-dependent UCT makes two errors in
+800 runs, compared with zero in the initial 120 runs. MC drops
+from 19.17\% to 13.50\% across all trees and has 27.33\% failure
+among the 86 trees with one optimum. The tree-paired difference
+between depth-dependent UCT and MC at that budget is
+$-13.25$ percentage points (95\% interval $[-17.88,-9.00]$)
+over all trees. MMMC retains the highest failure rate at the
+final budget in both shapes.
+
+\section{Scaling with tree shape}
+
+The scaling experiment retains the same 12 configurations, the
+depth-dependent UCT variant, and the original checkpoint grids and caps.
+We report the first budget at or below 5\% failure that also satisfies
+that criterion at every later recorded checkpoint. The interval is the
+central 95\% of thresholds obtained by recomputing the complete rule in
+each tree-level bootstrap resample. An endpoint beyond the cap is
+right-censored. The threshold concerns the sampled budgets.
+
+\clearpage
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.67\linewidth]{results_200/scaling.pdf}
+\caption{First sustained budget at or below 5\% failure. Bars show the
+tree-bootstrap threshold intervals. An open triangle marks an interval
+whose upper endpoint exceeds the budget cap. The diagonal is the reference
+scale $B^{D/2}$.}
+\label{fig:scaling}
+\end{figure}
+
+\begin{table}[!ht]
+\centering
+\input{results_200/scaling_table.tex}
+\caption{Threshold budgets for the original and expanded samples, in
+leaf visits. The bootstrap interval is for the expanded sample.}
+\label{tab:scaling}
+\end{table}
+
+The binary-depth series is still nonmonotonic. The earlier jump
+between $D=14$ and $D=16$ changes substantially. The $D=14$ estimate
+falls from 384 to 76 leaves, while the $D=16$ estimate rises from
+15 to 114. The two expanded-sample intervals overlap substantially.
+For $B=4$ and $B=8$ the thresholds still increase across the tested
+depths. At $(8,6)$ the point estimate remains 1946 leaves, with a
+95\% interval of 1297--2919 leaves. Every configuration reaches the
+5\% criterion within the recorded budget. The comparison with
+$B^{D/2}$ describes the shape of these data at the chosen threshold.
+
+\clearpage
+\section{Limitations and conclusion}
+
+The original paper used 200 trees and 200 runs per tree for Figure~2.
+Our comparison matches that tree count with four runs per tree. The
+bootstrap samples whole trees to retain within-tree dependence. Its
+intervals are pointwise, and a zero-width interval at zero failures
+reflects a sample without observed failures. Leaf counts compare
+search effort and exclude tree generation, exact minimax labeling and
+differences in work per visit. AB depends on fixed move ordering and on
+the assumed recommendation before completion. The scaling study uses
+one error threshold, finite checkpoint grids and a limited set of shapes.
+These estimates measure finite-budget performance on generated trees.
+
+The expanded samples support a lower high-budget failure rate for
+UCT than for uniform MC on both shapes. The original binary sample
+made MC appear to reach zero failures at a high budget. The larger
+sample shows residual MC error, particularly on trees with one optimum.
+The eight-way result still favors UCT, with a few observed UCT
+failures at the largest budget. The depth series for $B=4$ and $B=8$
+continues to rise, while the binary estimates remain irregular.
+The threshold intervals and the small grid of tree shapes limit
+what these runs can establish about asymptotic scaling.
+
+\section{Reproduction}
+
+Run from the project directory with Python 3.12, NumPy 1.26.4 and
+Matplotlib. Comparison seed ranges are 0--9, 100--109 and 200--379.
+Scaling seeds are 5000--5199. The runner writes each completed tree
+atomically and skips it on restart with matching source checksums and
+NumPy version. Use the same analysis script to regenerate the figures,
+tables and \texttt{summary.json} from those checkpoints. The analysis
+recomputes the earlier results from the overlapping sample and checks
+them against the archived measurements.
+
+\begin{verbatim}
+python3 pgame_uct.py test
+python3 rerun_experiments.py --workers 8
+python3 analyze_rerun.py
+pdflatex Replication_Report.tex
+pdflatex Replication_Report.tex
+\end{verbatim}
+
+\begin{thebibliography}{9}
+\bibitem{paper} L.~Kocsis and C.~Szepesv\'ari.
+Bandit Based Monte-Carlo Planning.
+\emph{ECML 2006}, LNAI 4212, pp.~282--293.
+\href{https://doi.org/10.1007/11871842_29}{doi:10.1007/11871842\_29}.
+\bibitem{replication-code} M.~Tsymbal and V.~Koval.
+\href{https://github.com/Vika-Koval/uct-pgame-replication}{\emph{UCT Replication on P-Game Trees}}. GitHub repository, 2026.
+\end{thebibliography}
+\end{document}
